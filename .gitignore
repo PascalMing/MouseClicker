@@ -1,0 +1,12 @@
+# Visual Studio / MSBuild
+.vs/
+*.user
+*.suo
+
+# Build outputs
+bin/
+obj/
+x64/
+x86/
+Release/
+Debug/
