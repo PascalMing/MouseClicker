@@ -17,6 +17,11 @@ constexpr int kArmingCountdownMs = 3000;
 constexpr UINT_PTR kUiTimerId = 1;
 constexpr UINT kUiTimerIntervalMs = 100;
 
+// Runs faster than this repaint the click counter at most once per second;
+// slower runs repaint after every completed click.
+constexpr double kFastIntervalSeconds = 1.0;
+constexpr auto kFastRunDetailPeriod = std::chrono::milliseconds(1000);
+
 constexpr int kMargin = 16;
 constexpr int kColumnLabelWidth = 84;
 constexpr int kColumnControl = kMargin + kColumnLabelWidth;
@@ -156,7 +161,6 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
         LayoutControls();
         RefreshControls();
         ApplyTopmost();
-        SetTimer(hwnd_, kUiTimerId, kUiTimerIntervalMs, nullptr);
         RegisterConfiguredHotkey();
         return 0;
 
@@ -173,15 +177,7 @@ LRESULT MainWindow::HandleMessage(UINT message, WPARAM wParam, LPARAM lParam)
 
     case WM_TIMER:
         if (wParam == kUiTimerId) {
-            DetectWorkerExit();
-            if (state_ == UiState::Arming) {
-                if (std::chrono::steady_clock::now() >= armingDeadline_) {
-                    StartClicking();
-                } else {
-                    UpdateStatusText();
-                }
-            }
-            UpdateDetailText();
+            HandleUiTimer();
             return 0;
         }
         break;
@@ -450,6 +446,18 @@ void MainWindow::RefreshControls()
                                     : HotkeyManager::Format(settings_.hotkeyModifiers, settings_.hotkeyVirtualKey).c_str());
     UpdateStatusText();
     UpdateDetailText();
+    SyncUiTimer();
+}
+
+// The UI timer only exists to animate the arming countdown and to watch the
+// worker, so it stays off while idle: nothing on screen can change then.
+void MainWindow::SyncUiTimer()
+{
+    if (state_ == UiState::Idle) {
+        KillTimer(hwnd_, kUiTimerId);
+    } else {
+        SetTimer(hwnd_, kUiTimerId, kUiTimerIntervalMs, nullptr);
+    }
 }
 
 void MainWindow::UpdateStatusText()
@@ -501,6 +509,50 @@ void MainWindow::UpdateDetailText()
     }
 
     SetWindowTextW(detail_, text.c_str());
+}
+
+void MainWindow::HandleUiTimer()
+{
+    // While idle nothing changes, so the last-run summary is left untouched
+    // instead of being repainted ten times per second.
+    if (state_ == UiState::Idle) {
+        return;
+    }
+
+    DetectWorkerExit();
+    if (state_ == UiState::Idle) {
+        // The worker exited; DetectWorkerExit already refreshed the UI.
+        return;
+    }
+
+    if (state_ == UiState::Arming) {
+        if (std::chrono::steady_clock::now() >= armingDeadline_) {
+            StartClicking();
+        } else {
+            UpdateStatusText();
+        }
+        return;
+    }
+
+    UpdateRunDetail();
+}
+
+void MainWindow::UpdateRunDetail()
+{
+    const uint64_t count = engine_.ClickCount();
+    if (count == shownClickCount_) {
+        return;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (runIntervalSeconds_ < kFastIntervalSeconds && now - detailUpdatedAt_ < kFastRunDetailPeriod) {
+        // Faster than one click per second: repaint at most once per second.
+        return;
+    }
+
+    shownClickCount_ = count;
+    detailUpdatedAt_ = now;
+    UpdateDetailText();
 }
 
 bool MainWindow::ReadInterval(double& seconds, bool showError)
@@ -592,6 +644,10 @@ void MainWindow::StartClicking()
         FailStart(error);
         return;
     }
+
+    runIntervalSeconds_ = interval;
+    shownClickCount_ = 0;
+    detailUpdatedAt_ = std::chrono::steady_clock::now();
 
     lastEngineError_.clear();
     state_ = UiState::Running;

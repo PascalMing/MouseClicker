@@ -53,8 +53,11 @@ private:
     HWND CreateButton(const wchar_t* text, int id, DWORD style);
 
     void RefreshControls();
+    void SyncUiTimer();
+    void HandleUiTimer();
     void UpdateStatusText();
     void UpdateDetailText();
+    void UpdateRunDetail();
 
     bool ReadInterval(double& seconds, bool showError);
     void ToggleStartStop();
@@ -106,6 +109,11 @@ private:
 
     POINT activeLockPoint_{};
     bool hasActiveLockPoint_ = false;
+
+    // Repaint bookkeeping for the running click counter.
+    double runIntervalSeconds_ = 0.0;
+    uint64_t shownClickCount_ = 0;
+    std::chrono::steady_clock::time_point detailUpdatedAt_{};
 
     // Result of the previous run, kept so the UI can show it after stopping.
     uint64_t lastRunCount_ = 0;
