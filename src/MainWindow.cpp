@@ -329,7 +329,7 @@ bool MainWindow::CreateControls()
     frequencyEdit_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
                                      0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdFrequencyEdit)), instance_, nullptr);
     frequencyUnit_ = CreateStatic(L"秒/次", kIdFrequencyUnit);
-    frequencyHint_ = CreateStatic(L"范围 0.01 ~ 100 秒", kIdFrequencyHint);
+    frequencyHint_ = CreateStatic(L"范围 0.01 ~ 6000 秒", kIdFrequencyHint);
 
     hotkeyLabel_ = CreateStatic(L"启停热键", kIdHotkeyLabel);
     hotkeyDisplay_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_READONLY,
@@ -509,7 +509,7 @@ bool MainWindow::ReadInterval(double& seconds, bool showError)
     GetWindowTextW(frequencyEdit_, buffer, ARRAYSIZE(buffer));
     if (!SettingsStore::ParseInterval(buffer, seconds)) {
         if (showError) {
-            MessageBoxW(hwnd_, L"请输入 0.01 ~ 100 之间的点击间隔（秒/次）。", kWindowTitle, MB_ICONWARNING | MB_OK);
+            MessageBoxW(hwnd_, L"请输入 0.01 ~ 6000 之间的点击间隔（秒/次）。", kWindowTitle, MB_ICONWARNING | MB_OK);
             SetFocus(frequencyEdit_);
             SendMessageW(frequencyEdit_, EM_SETSEL, 0, -1);
         }

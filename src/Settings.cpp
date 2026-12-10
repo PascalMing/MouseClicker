@@ -9,10 +9,10 @@
 
 namespace {
 
-constexpr double kMinFrequency = 0.01;
-constexpr double kMaxFrequency = 100.0;
-constexpr double kMinInterval = 0.01;   // seconds per click, i.e. 100 Hz
-constexpr double kMaxInterval = 100.0;  // seconds per click, i.e. 0.01 Hz
+constexpr double kMinFrequency = kMinFrequencyHz;
+constexpr double kMaxFrequency = kMaxFrequencyHz;
+constexpr double kMinInterval = kMinIntervalSeconds;   // seconds per click, i.e. 100 Hz
+constexpr double kMaxInterval = kMaxIntervalSeconds;  // seconds per click, i.e. 1/6000 Hz
 constexpr wchar_t kSection[] = L"General";
 
 constexpr UINT kKnownModifiers = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN;

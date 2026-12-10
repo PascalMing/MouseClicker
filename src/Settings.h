@@ -3,6 +3,14 @@
 #include <windows.h>
 #include <string>
 
+// The UI takes the interval between clicks in seconds ("seconds per click");
+// internally everything still works in hertz. The interval range
+// 0.01 ~ 6000 seconds mirrors the frequency range 1/6000 ~ 100 Hz.
+constexpr double kMinIntervalSeconds = 0.01;
+constexpr double kMaxIntervalSeconds = 6000.0;
+constexpr double kMinFrequencyHz = 1.0 / kMaxIntervalSeconds;
+constexpr double kMaxFrequencyHz = 1.0 / kMinIntervalSeconds;
+
 struct AppSettings
 {
     // Default interval is 5 seconds per click (0.2 Hz).
@@ -23,9 +31,6 @@ public:
     static bool ParseFrequency(const std::wstring& text, double& value);
     static std::wstring FormatFrequency(double value);
 
-    // The UI takes the interval between clicks in seconds ("seconds per
-    // click"); internally everything still works in hertz. The interval range
-    // 0.01 ~ 100 seconds mirrors the frequency range 0.01 ~ 100 Hz.
     static bool ParseInterval(const std::wstring& text, double& value);
     static std::wstring FormatInterval(double frequencyHz);
 

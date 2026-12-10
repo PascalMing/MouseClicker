@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Settings.h"
 #include "Win32Util.h"
 
 namespace {
@@ -123,7 +124,7 @@ void ClickerEngine::WorkerMain(ClickConfig config)
     SetThreadDescription(GetCurrentThread(), L"MouseClicker worker");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
 
-    const double hertz = std::clamp(config.clicksPerSecond, 0.01, 100.0);
+    const double hertz = std::clamp(config.clicksPerSecond, kMinFrequencyHz, kMaxFrequencyHz);
     const auto period = std::chrono::duration_cast<Clock::duration>(
         std::chrono::duration<double>(1.0 / hertz));
     const auto safePeriod = std::max(period, Clock::duration(1));
