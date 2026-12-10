@@ -2,6 +2,7 @@
 
 #include <shlobj.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -9,22 +10,38 @@
 
 namespace {
 
-constexpr double kMinFrequency = kMinFrequencyHz;
-constexpr double kMaxFrequency = kMaxFrequencyHz;
-constexpr double kMinInterval = kMinIntervalSeconds;   // seconds per click, i.e. 100 Hz
-constexpr double kMaxInterval = kMaxIntervalSeconds;  // seconds per click, i.e. 1/6000 Hz
 constexpr wchar_t kSection[] = L"General";
+
+// 10^kIntervalDecimals: the grid the interval is stored on.
+constexpr double kIntervalScale = 100.0;
+static_assert(kIntervalDecimals == 2, "kIntervalScale must match kIntervalDecimals");
 
 constexpr UINT kKnownModifiers = MOD_ALT | MOD_CONTROL | MOD_SHIFT | MOD_WIN;
 
 } // namespace
 
-bool SettingsStore::IsValidFrequency(double value) noexcept
+bool SettingsStore::IsValidInterval(double value) noexcept
 {
-    return std::isfinite(value) && value >= kMinFrequency && value <= kMaxFrequency;
+    return std::isfinite(value) && value >= kMinIntervalSeconds && value <= kMaxIntervalSeconds;
 }
 
-bool SettingsStore::ParseDecimal(const std::wstring& text, double& value)
+bool SettingsStore::IsValidFrequency(double value) noexcept
+{
+    return std::isfinite(value) && value >= kMinFrequencyHz && value <= kMaxFrequencyHz;
+}
+
+double SettingsStore::RoundInterval(double seconds) noexcept
+{
+    if (!std::isfinite(seconds) || seconds <= 0.0) {
+        return AppSettings{}.intervalSeconds;
+    }
+    const double rounded = std::round(seconds * kIntervalScale) / kIntervalScale;
+    return std::clamp(rounded, kMinIntervalSeconds, kMaxIntervalSeconds);
+}
+
+// Reports the parsed value plus how many decimals the text actually carries,
+// so callers can reject input more precise than the settings can keep.
+bool SettingsStore::ParseDecimal(const std::wstring& text, double& value, int& decimals)
 {
     const size_t begin = text.find_first_not_of(L" \t\r\n");
     const size_t end = text.find_last_not_of(L" \t\r\n");
@@ -59,16 +76,18 @@ bool SettingsStore::ParseDecimal(const std::wstring& text, double& value)
     if (errno == ERANGE || parseEnd == nullptr || *parseEnd != L'\0') {
         return false;
     }
-    value = parsed;
-    return true;
-}
 
-bool SettingsStore::ParseFrequency(const std::wstring& text, double& value)
-{
-    double parsed = 0.0;
-    if (!ParseDecimal(text, parsed) || !IsValidFrequency(parsed)) {
-        return false;
+    // Trailing zeros carry no information here: "0.330" is still two decimals.
+    decimals = 0;
+    const size_t dot = trimmed.find(L'.');
+    if (dot != std::wstring::npos) {
+        size_t last = trimmed.size() - 1;
+        while (last > dot && trimmed[last] == L'0') {
+            --last;
+        }
+        decimals = static_cast<int>(last - dot);
     }
+
     value = parsed;
     return true;
 }
@@ -76,7 +95,19 @@ bool SettingsStore::ParseFrequency(const std::wstring& text, double& value)
 bool SettingsStore::ParseInterval(const std::wstring& text, double& value)
 {
     double parsed = 0.0;
-    if (!ParseDecimal(text, parsed) || parsed < kMinInterval || parsed > kMaxInterval) {
+    int decimals = 0;
+    if (!ParseDecimal(text, parsed, decimals) || decimals > kIntervalDecimals || !IsValidInterval(parsed)) {
+        return false;
+    }
+    value = parsed;
+    return true;
+}
+
+bool SettingsStore::ParseFrequency(const std::wstring& text, double& value)
+{
+    double parsed = 0.0;
+    int decimals = 0;
+    if (!ParseDecimal(text, parsed, decimals) || !IsValidFrequency(parsed)) {
         return false;
     }
     value = parsed;
@@ -105,12 +136,26 @@ std::wstring SettingsStore::FormatFrequency(double value)
     return FormatDecimal(value);
 }
 
-std::wstring SettingsStore::FormatInterval(double frequencyHz)
+std::wstring SettingsStore::FormatInterval(double seconds)
 {
-    if (!(frequencyHz > 0.0) || !std::isfinite(frequencyHz)) {
+    if (!std::isfinite(seconds) || seconds <= 0.0) {
         return std::wstring();
     }
-    return FormatDecimal(1.0 / frequencyHz);
+
+    wchar_t buffer[64]{};
+    swprintf_s(buffer, ARRAYSIZE(buffer), L"%.2f", seconds);
+
+    // Drop decimals that carry no information: "5.00" -> "5", "0.50" -> "0.5".
+    std::wstring text = buffer;
+    if (text.find(L'.') != std::wstring::npos) {
+        while (!text.empty() && text.back() == L'0') {
+            text.pop_back();
+        }
+        if (!text.empty() && text.back() == L'.') {
+            text.pop_back();
+        }
+    }
+    return text;
 }
 
 std::wstring SettingsStore::SettingsPath()
@@ -137,12 +182,22 @@ AppSettings SettingsStore::Load() const
         return settings;
     }
 
+    // IntervalSeconds is authoritative. FrequencyHz is only read from files
+    // written by older builds, which had already lost the exact interval.
     wchar_t buffer[128]{};
-    GetPrivateProfileStringW(kSection, L"FrequencyHz", L"0.2", buffer, ARRAYSIZE(buffer), path.c_str());
-    double frequency = 0.2;
-    if (ParseFrequency(buffer, frequency)) {
-        settings.frequencyHz = frequency;
+    GetPrivateProfileStringW(kSection, L"IntervalSeconds", L"", buffer, ARRAYSIZE(buffer), path.c_str());
+    double interval = 0.0;
+    if (!ParseInterval(buffer, interval)) {
+        wchar_t legacy[128]{};
+        GetPrivateProfileStringW(kSection, L"FrequencyHz", L"", legacy, ARRAYSIZE(legacy), path.c_str());
+        double frequency = 0.0;
+        if (ParseFrequency(legacy, frequency) && frequency > 0.0) {
+            interval = RoundInterval(1.0 / frequency);
+        } else {
+            interval = AppSettings{}.intervalSeconds;
+        }
     }
+    settings.intervalSeconds = interval;
 
     settings.lockCursor = GetPrivateProfileIntW(kSection, L"LockCursor", 1, path.c_str()) != 0;
     settings.topmost = GetPrivateProfileIntW(kSection, L"Topmost", 0, path.c_str()) != 0;
@@ -164,8 +219,13 @@ bool SettingsStore::Save(const AppSettings& settings) const
         return false;
     }
 
-    const std::wstring frequency = FormatFrequency(settings.frequencyHz);
-    bool saved = WritePrivateProfileStringW(kSection, L"FrequencyHz", frequency.c_str(), path.c_str()) != FALSE;
+    const std::wstring interval = FormatInterval(settings.intervalSeconds);
+    bool saved = WritePrivateProfileStringW(kSection, L"IntervalSeconds", interval.c_str(), path.c_str()) != FALSE;
+
+    // Mirror the value as hertz for builds that predate the seconds key.
+    const std::wstring frequency = FormatFrequency(1.0 / settings.intervalSeconds);
+    saved = WritePrivateProfileStringW(kSection, L"FrequencyHz", frequency.c_str(), path.c_str()) != FALSE && saved;
+
     saved = WritePrivateProfileStringW(kSection, L"LockCursor", settings.lockCursor ? L"1" : L"0", path.c_str()) != FALSE && saved;
     saved = WritePrivateProfileStringW(kSection, L"Topmost", settings.topmost ? L"1" : L"0", path.c_str()) != FALSE && saved;
 

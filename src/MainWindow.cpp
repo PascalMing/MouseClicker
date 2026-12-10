@@ -325,7 +325,7 @@ bool MainWindow::CreateControls()
     frequencyEdit_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_AUTOHSCROLL,
                                      0, 0, 0, 0, hwnd_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kIdFrequencyEdit)), instance_, nullptr);
     frequencyUnit_ = CreateStatic(L"秒/次", kIdFrequencyUnit);
-    frequencyHint_ = CreateStatic(L"范围 0.01 ~ 6000 秒", kIdFrequencyHint);
+    frequencyHint_ = CreateStatic(L"范围 0.01 ~ 6000 秒，最多 2 位小数", kIdFrequencyHint);
 
     hotkeyLabel_ = CreateStatic(L"启停热键", kIdHotkeyLabel);
     hotkeyDisplay_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_READONLY,
@@ -348,7 +348,7 @@ bool MainWindow::CreateControls()
         }
     }
 
-    SetWindowTextW(frequencyEdit_, SettingsStore::FormatInterval(settings_.frequencyHz).c_str());
+    SetWindowTextW(frequencyEdit_, SettingsStore::FormatInterval(settings_.intervalSeconds).c_str());
     SetChecked(lockCursor_, settings_.lockCursor);
     SetChecked(topmost_, settings_.topmost);
     return true;
@@ -401,7 +401,7 @@ void MainWindow::LayoutControls()
     MoveWindow(frequencyLabel_, dip(kMargin), dip(18), labelWidth, rowHeight, TRUE);
     MoveWindow(frequencyEdit_, controlX, dip(16), editWidth, editHeight, TRUE);
     MoveWindow(frequencyUnit_, controlX + editWidth + dip(12), dip(18), dip(60), rowHeight, TRUE);
-    MoveWindow(frequencyHint_, controlX, dip(45), dip(200), dip(18), TRUE);
+    MoveWindow(frequencyHint_, controlX, dip(45), dip(240), dip(18), TRUE);
 
     // Hotkey row.
     MoveWindow(hotkeyLabel_, dip(kMargin), dip(78), labelWidth, rowHeight, TRUE);
@@ -561,13 +561,13 @@ bool MainWindow::ReadInterval(double& seconds, bool showError)
     GetWindowTextW(frequencyEdit_, buffer, ARRAYSIZE(buffer));
     if (!SettingsStore::ParseInterval(buffer, seconds)) {
         if (showError) {
-            MessageBoxW(hwnd_, L"请输入 0.01 ~ 6000 之间的点击间隔（秒/次）。", kWindowTitle, MB_ICONWARNING | MB_OK);
+            MessageBoxW(hwnd_, L"请输入 0.01 ~ 6000 之间、最多 2 位小数的点击间隔（秒/次）。", kWindowTitle, MB_ICONWARNING | MB_OK);
             SetFocus(frequencyEdit_);
             SendMessageW(frequencyEdit_, EM_SETSEL, 0, -1);
         }
         return false;
     }
-    settings_.frequencyHz = 1.0 / seconds;
+    settings_.intervalSeconds = seconds;
     return true;
 }
 
