@@ -2,7 +2,6 @@
 
 #include <shlobj.h>
 
-#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdlib>
@@ -35,13 +34,11 @@ double SettingsStore::RoundInterval(double seconds) noexcept
     if (!std::isfinite(seconds) || seconds <= 0.0) {
         return AppSettings{}.intervalSeconds;
     }
-    const double rounded = std::round(seconds * kIntervalScale) / kIntervalScale;
-    return std::clamp(rounded, kMinIntervalSeconds, kMaxIntervalSeconds);
+    return std::round(seconds * kIntervalScale) / kIntervalScale;
 }
 
-// Reports the parsed value plus how many decimals the text actually carries,
-// so callers can reject input more precise than the settings can keep.
-bool SettingsStore::ParseDecimal(const std::wstring& text, double& value, int& decimals)
+// Parses a plain non-negative decimal: digits plus at most one dot.
+bool SettingsStore::ParseDecimal(const std::wstring& text, double& value)
 {
     const size_t begin = text.find_first_not_of(L" \t\r\n");
     const size_t end = text.find_last_not_of(L" \t\r\n");
@@ -77,17 +74,6 @@ bool SettingsStore::ParseDecimal(const std::wstring& text, double& value, int& d
         return false;
     }
 
-    // Trailing zeros carry no information here: "0.330" is still two decimals.
-    decimals = 0;
-    const size_t dot = trimmed.find(L'.');
-    if (dot != std::wstring::npos) {
-        size_t last = trimmed.size() - 1;
-        while (last > dot && trimmed[last] == L'0') {
-            --last;
-        }
-        decimals = static_cast<int>(last - dot);
-    }
-
     value = parsed;
     return true;
 }
@@ -95,19 +81,25 @@ bool SettingsStore::ParseDecimal(const std::wstring& text, double& value, int& d
 bool SettingsStore::ParseInterval(const std::wstring& text, double& value)
 {
     double parsed = 0.0;
-    int decimals = 0;
-    if (!ParseDecimal(text, parsed, decimals) || decimals > kIntervalDecimals || !IsValidInterval(parsed)) {
+    if (!ParseDecimal(text, parsed) || !std::isfinite(parsed) || !(parsed > 0.0)) {
         return false;
     }
-    value = parsed;
+
+    // Snap to the stored grid first, then range-check: "0.015" becomes 0.02
+    // and "6000.004" becomes 6000 instead of being rejected, while "0.004"
+    // still rounds to 0 and is refused.
+    const double rounded = RoundInterval(parsed);
+    if (!IsValidInterval(rounded)) {
+        return false;
+    }
+    value = rounded;
     return true;
 }
 
 bool SettingsStore::ParseFrequency(const std::wstring& text, double& value)
 {
     double parsed = 0.0;
-    int decimals = 0;
-    if (!ParseDecimal(text, parsed, decimals) || !IsValidFrequency(parsed)) {
+    if (!ParseDecimal(text, parsed) || !IsValidFrequency(parsed)) {
         return false;
     }
     value = parsed;
@@ -192,7 +184,8 @@ AppSettings SettingsStore::Load() const
         GetPrivateProfileStringW(kSection, L"FrequencyHz", L"", legacy, ARRAYSIZE(legacy), path.c_str());
         double frequency = 0.0;
         if (ParseFrequency(legacy, frequency) && frequency > 0.0) {
-            interval = RoundInterval(1.0 / frequency);
+            const double derived = RoundInterval(1.0 / frequency);
+            interval = IsValidInterval(derived) ? derived : AppSettings{}.intervalSeconds;
         } else {
             interval = AppSettings{}.intervalSeconds;
         }
