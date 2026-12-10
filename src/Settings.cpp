@@ -81,13 +81,19 @@ bool SettingsStore::ParseDecimal(const std::wstring& text, double& value)
 bool SettingsStore::ParseInterval(const std::wstring& text, double& value)
 {
     double parsed = 0.0;
-    if (!ParseDecimal(text, parsed) || !std::isfinite(parsed) || !(parsed > 0.0)) {
+    if (!ParseDecimal(text, parsed) || !std::isfinite(parsed)) {
         return false;
     }
 
-    // Snap to the stored grid first, then range-check: "0.015" becomes 0.02
-    // and "6000.004" becomes 6000 instead of being rejected, while "0.004"
-    // still rounds to 0 and is refused.
+    // The lower bound is checked before rounding, so values below 0.01 are
+    // refused instead of being carried up to 0.01.
+    if (parsed < kMinIntervalSeconds) {
+        return false;
+    }
+
+    // Extra decimals are then snapped to the stored grid: "0.015" becomes 0.02
+    // and "6000.004" becomes 6000, while anything still out of range (e.g.
+    // 6000.4) is refused.
     const double rounded = RoundInterval(parsed);
     if (!IsValidInterval(rounded)) {
         return false;
